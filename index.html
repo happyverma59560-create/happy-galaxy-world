@@ -1,0 +1,217 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>HAPPY GALAXY WORLD</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#07152c;font-family:Arial;color:white}
+canvas{display:block}
+#menu{position:fixed;top:12px;left:12px;z-index:5}
+#menu h2{margin:0 0 8px;color:#8fffe0;text-shadow:0 2px 5px #000}
+button{border:1px solid #8fffe0;background:#132d4c;color:white;padding:10px 13px;border-radius:9px;margin:3px;font-weight:bold}
+button:active{background:#087e83}
+#info{position:fixed;top:12px;right:12px;background:#10243acc;padding:10px;border-radius:10px;z-index:5}
+#hotbar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:4px;z-index:5}
+#hotbar button{padding:10px 8px;min-width:48px}
+#mobile{position:fixed;bottom:85px;left:12px;z-index:5;display:none}
+#actions{position:fixed;bottom:95px;right:12px;z-index:5;display:none}
+#look{position:fixed;bottom:85px;left:50%;z-index:4;display:none}
+#message{position:fixed;top:80px;left:50%;transform:translateX(-50%);background:#10243acc;padding:9px 15px;border-radius:10px;z-index:5;text-align:center}
+@media(pointer:coarse){#mobile,#actions{display:block}}
+</style>
+</head>
+<body>
+<div id="menu">
+<h2>🌌 HAPPY GALAXY WORLD</h2>
+<button onclick="setMode('Creative')">Creative</button>
+<button onclick="setMode('Survival')">Survival</button>
+</div>
+<div id="info">Mode: Creative<br>Blocks: <span id="count">0</span></div>
+<div id="message">Explore your galaxy!</div>
+<div id="hotbar">
+<button onclick="choose('grass')">🌱</button>
+<button onclick="choose('dirt')">🟫</button>
+<button onclick="choose('stone')">⬜</button>
+<button onclick="choose('wood')">🪵</button>
+<button onclick="choose('gold')">🟨</button>
+</div>
+<div id="mobile">
+<button data-key="w">⬆️</button><br>
+<button data-key="a">⬅️</button>
+<button data-key="s">⬇️</button>
+<button data-key="d">➡️</button>
+</div>
+<div id="actions">
+<button onclick="breakBlock()">⛏️ Break</button><br>
+<button onclick="placeBlock()">🧱 Place</button>
+<button onclick="jump()">⬆ Jump</button>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x87ceeb);
+scene.fog=new THREE.Fog(0x87ceeb,25,65);
+
+const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,1000);
+camera.position.set(0,3,8);
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x526b42,2));
+const sun=new THREE.DirectionalLight(0xffffff,2);
+sun.position.set(10,20,10);
+sun.castShadow=true;
+scene.add(sun);
+
+const materials={
+ grass:0x55aa44,dirt:0x986039,stone:0x888888,
+ wood:0x86502b,gold:0xffd633
+};
+const blocks=[];
+const blockMap=new Map();
+const geo=new THREE.BoxGeometry(1,1,1);
+let selected='grass',mode='Creative',count=0;
+let yaw=0,pitch=0,vy=0,grounded=false;
+const keys={};
+
+function key(x,y,z){return `${x},${y},${z}`}
+function addBlock(x,y,z,type){
+ const k=key(x,y,z);
+ if(blockMap.has(k))return;
+ const mesh=new THREE.Mesh(geo,new THREE.MeshLambertMaterial({color:materials[type]||0xffffff}));
+ mesh.position.set(x,y,z);
+ mesh.castShadow=true;mesh.receiveShadow=true;
+ mesh.userData={x,y,z,type};
+ scene.add(mesh);blocks.push(mesh);blockMap.set(k,mesh);
+}
+function removeBlock(mesh){
+ scene.remove(mesh);
+ blockMap.delete(key(mesh.userData.x,mesh.userData.y,mesh.userData.z));
+ blocks.splice(blocks.indexOf(mesh),1);
+ count++;document.getElementById('count').textContent=count;
+}
+
+for(let x=-15;x<=15;x++){
+ for(let z=-15;z<=15;z++){
+  addBlock(x,0,z,'grass');
+  if(Math.random()>.87){
+   for(let y=1;y<=2;y++)addBlock(x,y,z,'wood');
+   for(let dx=-1;dx<=1;dx++)
+    for(let dz=-1;dz<=1;dz++)
+     addBlock(x+dx,3,z+dz,'grass');
+  }
+ }
+}
+
+// Stars
+for(let i=0;i<100;i++){
+ const star=new THREE.Mesh(new THREE.SphereGeometry(.07,6,6),new THREE.MeshBasicMaterial({color:0xffffff}));
+ star.position.set((Math.random()-.5)*100,Math.random()*35+8,(Math.random()-.5)*100);
+ scene.add(star);
+}
+
+function setMode(m){
+ mode=m;
+ document.getElementById('info').innerHTML='Mode: '+mode+'<br>Blocks: <span id="count">'+count+'</span>';
+ document.getElementById('message').textContent=mode+' Mode selected!';
+}
+window.setMode=setMode;
+window.choose=t=>{selected=t;document.getElementById('message').textContent='Selected: '+t};
+window.jump=()=>{if(grounded){vy=.18;grounded=false}};
+
+const raycaster=new THREE.Raycaster();
+function target(){
+ raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
+ return raycaster.intersectObjects(blocks,false)[0];
+}
+window.breakBlock=()=>{
+ const hit=target();
+ if(hit && hit.object.userData.y>0)removeBlock(hit.object);
+};
+window.placeBlock=()=>{
+ const hit=target();
+ if(!hit)return;
+ const p=hit.object.position.clone().add(hit.face.normal);
+ addBlock(Math.round(p.x),Math.round(p.y),Math.round(p.z),selected);
+};
+
+window.addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;
+ if(e.key===' ')jump();
+ if(['1','2','3','4','5'].includes(e.key))choose(['grass','dirt','stone','wood','gold'][+e.key-1]);
+});
+window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+
+document.querySelectorAll('[data-key]').forEach(b=>{
+ const k=b.dataset.key;
+ b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});
+ ['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false));
+});
+
+let dragging=false,lastX=0,lastY=0;
+renderer.domElement.addEventListener('click',()=>{
+ if(matchMedia('(pointer:fine)').matches)renderer.domElement.requestPointerLock?.();
+});
+document.addEventListener('pointerlockchange',()=>{});
+document.addEventListener('mousemove',e=>{
+ if(document.pointerLockElement===renderer.domElement){
+  yaw-=e.movementX*.002;
+  pitch-=e.movementY*.002;
+  pitch=Math.max(-1.4,Math.min(1.4,pitch));
+ }
+});
+renderer.domElement.addEventListener('pointerdown',e=>{
+ if(e.pointerType==='touch'){dragging=true;lastX=e.clientX;lastY=e.clientY}
+});
+renderer.domElement.addEventListener('pointermove',e=>{
+ if(dragging && e.pointerType==='touch'){
+  yaw-=(e.clientX-lastX)*.006;
+  pitch-=(e.clientY-lastY)*.006;
+  pitch=Math.max(-1.4,Math.min(1.4,pitch));
+  lastX=e.clientX;lastY=e.clientY;
+ }
+});
+renderer.domElement.addEventListener('pointerup',()=>dragging=false);
+renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());
+renderer.domElement.addEventListener('mousedown',e=>{
+ if(e.button===2)placeBlock();
+ if(e.button===0 && document.pointerLockElement===renderer.domElement)breakBlock();
+});
+
+function animate(){
+ requestAnimationFrame(animate);
+ const speed=.11;
+ const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+ const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+ if(keys.w||keys.arrowup)camera.position.addScaledVector(forward,speed);
+ if(keys.s||keys.arrowdown)camera.position.addScaledVector(forward,-speed);
+ if(keys.a||keys.arrowleft)camera.position.addScaledVector(right,-speed);
+ if(keys.d||keys.arrowright)camera.position.addScaledVector(right,speed);
+ vy-=.009;
+ camera.position.y+=vy;
+ if(camera.position.y<2){camera.position.y=2;vy=0;grounded=true}
+ camera.rotation.order='YXZ';
+ camera.rotation.set(pitch,yaw,0);
+ renderer.render(scene,camera);
+}
+animate();
+
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
